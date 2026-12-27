@@ -1737,6 +1737,12 @@ class AsyncAppleAccount(BaseAppleAccount):
             # 1.7.6); the same block took out SideStore, Macless Haystack, OpenBubbles
             # and this library. See OpenTagViewer#168, #176, #181.
             "X-MMe-Client-Info": self._anisette.client_akd,
+            # Since 2026-12-25 Apple answers Grand Slam `init` with ec=-20970
+            # ("Your account information was entered incorrectly") unless the
+            # request identifies a client bundle / app name.
+            # See FrizzleM/SideInstaller#260.
+            "X-Apple-I-Client-Bundle-Id": "com.findmy.py",
+            "X-Apple-Client-App-Name": "FindMy.py",
         }
 
         resp = await self._http.post(
