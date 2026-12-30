@@ -163,6 +163,10 @@ than a constant somebody tidies away by accident.
 """
 
 
+DEFAULT_APP_NAME = "FindMy.py"
+"""The app Grand Slam is told is signing in, when the caller does not say."""
+
+
 class _AccountInfo(TypedDict):
     account_name: str
     first_name: str
@@ -689,6 +693,7 @@ class AsyncAppleAccount(BaseAppleAccount):
         *,
         state_info: AccountStateMapping | None = None,
         device_name: str | None = None,
+        app_name: str = DEFAULT_APP_NAME,
         uid: str | None = None,
         devid: str | None = None,
         timeout: float = util.http.DEFAULT_TIMEOUT,
@@ -713,6 +718,11 @@ class AsyncAppleAccount(BaseAppleAccount):
             keeps its own -- this one does not reach the fetch that provider makes.
         :param device_name: What this client registers as in the account's device list.
             :meth:`announce_device` is what sends it; setting this alone changes nothing.
+        :param app_name: The program signing in, as Grand Slam is told it. Apple refuses a
+            sign-in that names none, and accepts any name, so pass your own program's.
+
+            It is not persisted with the account: it describes the program running now, so
+            pass it to :meth:`from_json` as well.
         :param uid: The local user identifier. Defaults to a fresh random one. See
             :attr:`local_user_uuid`.
 
@@ -728,7 +738,8 @@ class AsyncAppleAccount(BaseAppleAccount):
             account existed -- one that provisioned its own Anisette, say -- has to give
             both to be the same installation it already was. One matching and one not is
             worse than neither: it is a shape no real client produces.
-        :raises ValueError: If exactly one of `uid` and `devid` is given.
+        :raises ValueError: If exactly one of `uid` and `devid` is given, or `app_name` is
+            empty.
         """
         # Before `super().__init__()`, so a refused account is one that never began
         # rather than one that half exists: `Closable.__del__` runs on an object whose
@@ -741,10 +752,14 @@ class AsyncAppleAccount(BaseAppleAccount):
                 "sharing a serial, which is worse than being one unfamiliar device."
             )
             raise ValueError(msg)
+        if not app_name:
+            msg = "app_name must not be empty: Apple treats an empty name as no name at all."
+            raise ValueError(msg)
 
         super().__init__()
 
         self._anisette: BaseAnisetteProvider = anisette
+        self._app_name: str = app_name
         # `state_info` wins over both, always. A restored account keeps the identity it was
         # established under -- Apple binds a session to it, and swapping it because a
         # caller passed something is how a working login turns into a second device.
@@ -930,13 +945,14 @@ class AsyncAppleAccount(BaseAppleAccount):
         /,
         *,
         anisette_libs_path: str | Path | None = None,
+        app_name: str = DEFAULT_APP_NAME,
     ) -> AsyncAppleAccount:
         val = util.files.read_data_json(val)
         assert val["type"] == "account"
 
         try:
             ani_provider = get_provider_from_mapping(val["anisette"], libs_path=anisette_libs_path)
-            return cls(ani_provider, state_info=val)
+            return cls(ani_provider, state_info=val, app_name=app_name)
         except KeyError as e:
             msg = f"Failed to restore account data: {e}"
             raise ValueError(msg) from None
@@ -1699,10 +1715,14 @@ class AsyncAppleAccount(BaseAppleAccount):
                 "Version": "1.0.1",
             },
             "Request": {
-                "cpd": await self._anisette.get_cpd(
-                    self._uid,
-                    self._devid,
-                ),
+                "cpd": {
+                    **await self._anisette.get_cpd(self._uid, self._devid),
+                    # Since 2026-12-25 Apple answers `init` with ec=-20970 ("Your account
+                    # information was entered incorrectly") when the request does not name the
+                    # app it comes from, without looking at the account. Any name will do.
+                    # See FrizzleM/SideInstaller#260.
+                    "capp": self._app_name,
+                },
                 **parameters,
             },
         }
@@ -1876,6 +1896,7 @@ class AppleAccount(BaseAppleAccount):
         *,
         state_info: AccountStateMapping | None = None,
         device_name: str | None = None,
+        app_name: str = DEFAULT_APP_NAME,
         uid: str | None = None,
         devid: str | None = None,
         timeout: float = util.http.DEFAULT_TIMEOUT,
@@ -1888,6 +1909,7 @@ class AppleAccount(BaseAppleAccount):
             anisette=anisette,
             state_info=state_info,
             device_name=device_name,
+            app_name=app_name,
             uid=uid,
             devid=devid,
             timeout=timeout,
@@ -2001,11 +2023,12 @@ class AppleAccount(BaseAppleAccount):
         /,
         *,
         anisette_libs_path: str | Path | None = None,
+        app_name: str = DEFAULT_APP_NAME,
     ) -> AppleAccount:
         val = util.files.read_data_json(val)
         try:
             ani_provider = get_provider_from_mapping(val["anisette"], libs_path=anisette_libs_path)
-            return cls(ani_provider, state_info=val)
+            return cls(ani_provider, state_info=val, app_name=app_name)
         except KeyError as e:
             msg = f"Failed to restore account data: {e}"
             raise ValueError(msg) from None
