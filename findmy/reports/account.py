@@ -1314,7 +1314,6 @@ class AsyncAppleAccount(BaseAppleAccount):
         start_ts = int((now - timedelta(days=7)).timestamp()) * 1000
         end_ts = int(now.timestamp()) * 1000
 
-        auth = (self.dsid, self.service_tokens["searchPartyToken"])
         data = {
             "clientContext": {
                 "clientBundleIdentifier": "com.apple.icloud.searchpartyuseragent",
@@ -1343,7 +1342,7 @@ class AsyncAppleAccount(BaseAppleAccount):
             while True:
                 resp = await self._http.post(
                     self._ENDPOINT_REPORTS_FETCH,
-                    auth=auth,
+                    auth=(self.dsid, self.service_tokens["searchPartyToken"]),
                     headers=await self.get_anisette_headers(),
                     json=data,
                 )
